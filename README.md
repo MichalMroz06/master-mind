@@ -27,6 +27,13 @@ cd master-mind
 
 ## File system:
 
+- `core` - folder with core "engine" files
+    - `random_number.py` - file with random numbers generator
+- `gui` - folder with gui files to initialize and stylize
+    - `app.py` - file with gui initiation
+    - `game_state.py` - file with game states to gui
+- `mechanics` - folder with basic game mechanics
+    - `field_mechanics.py` - file with mechanics for field system
 - `main.py` - core file
 
 ---
