@@ -8,6 +8,11 @@ PALETTE = [
     "#e74c3c", "#2ecc71", "#3498db", "#f1c40f",
     "#9b59b6", "#e67e22", "#1abc9c", "#ecf0f1",
 ]
+STATUS_COLORS = {
+    "green": "#2ecc71",
+    "yellow": "#f1c40f",
+    "red": "#e74c3c",
+}
 EMPTY_COLOR = "#2c3e50"
 BACKGROUND = "#1b2631"
 OUTLINE_COLOR = "#566573"
@@ -17,8 +22,9 @@ ACTIVE_OUTLINE_COLOR = "#f4d03f"
 class MasterMindApp(tk.Tk):
     SLOT_SIZE = 40
     PADDING = 10
-    PEG_SIZE = 14
-    PEG_STEP = 18
+    INDICATOR_SIZE = 12
+    INDICATOR_GAP = 4
+    ROW_SPACING = 22  # extra vertical space below each row for mini indicators
 
     def __init__(self) -> None:
         super().__init__()
@@ -32,6 +38,7 @@ class MasterMindApp(tk.Tk):
 
         self.current_guess: list[int] = []
         self.slot_ids: dict[tuple[int, int], int] = {}
+        self.indicator_ids: dict[tuple[int, int], int] = {}
         self.status_var = tk.StringVar()
 
         self._build_board()
@@ -42,11 +49,15 @@ class MasterMindApp(tk.Tk):
 
     # ---------- layout ----------
 
+    def _row_stride(self) -> int:
+        return self.SLOT_SIZE + self.ROW_SPACING
+
     def _build_board(self) -> None:
         n = self.game.code_length
-        pegs_per_row = (n + 1) // 2
-        width = self.PADDING * 3 + n * (self.SLOT_SIZE + self.PADDING) + pegs_per_row * self.PEG_STEP
-        height = self.PADDING + (self.game.max_attempts + 1) * (self.SLOT_SIZE + self.PADDING)
+        width = self.PADDING * 2 + n * self.SLOT_SIZE + (n - 1) * self.PADDING
+        # +1 row at top for secret code (-1), plus max_attempts rows below
+        total_rows = self.game.max_attempts + 1
+        height = self.PADDING * 2 + total_rows * self._row_stride()
         self.canvas = tk.Canvas(self, width=width, height=height, bg=BACKGROUND, highlightthickness=0)
         self.canvas.pack(padx=10, pady=(10, 0))
 
@@ -79,16 +90,14 @@ class MasterMindApp(tk.Tk):
     def _slot_xy(self, row: int, col: int) -> tuple[int, int]:
         """Row -1 is the hidden secret code at the top of the board."""
         x = self.PADDING + col * (self.SLOT_SIZE + self.PADDING)
-        y = self.PADDING + (row + 1) * (self.SLOT_SIZE + self.PADDING)
+        y = self.PADDING + (row + 1) * self._row_stride()
         return x, y
 
-    def _peg_xy(self, row: int, index: int) -> tuple[int, int]:
-        n = self.game.code_length
-        per_row = (n + 1) // 2
-        base_x = self.PADDING * 2 + n * (self.SLOT_SIZE + self.PADDING)
-        _, base_y = self._slot_xy(row, 0)
-        x = base_x + (index % per_row) * self.PEG_STEP
-        y = base_y + 4 + (index // per_row) * (self.PEG_STEP + 2)
+    def _indicator_xy(self, row: int, col: int) -> tuple[int, int]:
+        """Small circle centered directly beneath slot (row, col)."""
+        slot_x, slot_y = self._slot_xy(row, col)
+        x = slot_x + (self.SLOT_SIZE - self.INDICATOR_SIZE) / 2
+        y = slot_y + self.SLOT_SIZE + self.INDICATOR_GAP
         return x, y
 
     # ---------- drawing ----------
@@ -96,7 +105,10 @@ class MasterMindApp(tk.Tk):
     def _draw_board(self) -> None:
         self.canvas.delete("all")
         self.slot_ids.clear()
+        self.indicator_ids.clear()
         size = self.SLOT_SIZE
+        ind_size = self.INDICATOR_SIZE
+
         for row in range(-1, self.game.max_attempts):
             for col in range(self.game.code_length):
                 x, y = self._slot_xy(row, col)
@@ -108,6 +120,11 @@ class MasterMindApp(tk.Tk):
                         x + size / 2, y + size / 2, text="?", fill="#aeb6bf",
                         font=("Helvetica", 16, "bold"), tags="secret_mark",
                     )
+                else:
+                    ix, iy = self._indicator_xy(row, col)
+                    self.indicator_ids[(row, col)] = self.canvas.create_oval(
+                        ix, iy, ix + ind_size, iy + ind_size, fill=EMPTY_COLOR, outline=OUTLINE_COLOR, width=1
+                    )
 
     def _paint_row(self, row: int, values: list[int] | tuple[int, ...], active: bool) -> None:
         outline = ACTIVE_OUTLINE_COLOR if active else OUTLINE_COLOR
@@ -115,11 +132,10 @@ class MasterMindApp(tk.Tk):
             fill = PALETTE[values[col]] if col < len(values) else EMPTY_COLOR
             self.canvas.itemconfig(self.slot_ids[(row, col)], fill=fill, outline=outline)
 
-    def _draw_feedback(self, row: int, black: int, white: int) -> None:
-        colors = ["black"] * black + ["white"] * white
-        for index, color in enumerate(colors):
-            x, y = self._peg_xy(row, index)
-            self.canvas.create_oval(x, y, x + self.PEG_SIZE, y + self.PEG_SIZE, fill=color, outline=OUTLINE_COLOR)
+    def _paint_indicators(self, row: int, statuses: tuple[str, ...]) -> None:
+        for col, status in enumerate(statuses):
+            color = STATUS_COLORS.get(status, EMPTY_COLOR)
+            self.canvas.itemconfig(self.indicator_ids[(row, col)], fill=color, outline=OUTLINE_COLOR)
 
     def _refresh_current_row(self) -> None:
         row = len(self.game.history)
@@ -158,9 +174,9 @@ class MasterMindApp(tk.Tk):
             return
 
         row = len(self.game.history)
-        black, white = self.game.submit_guess(self.current_guess)
+        statuses = self.game.submit_guess(self.current_guess)
         self._paint_row(row, self.current_guess, active=False)
-        self._draw_feedback(row, black, white)
+        self._paint_indicators(row, statuses)
         self.current_guess = []
 
         if self.game.is_over:
